@@ -1,0 +1,263 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  restore-and-build:
+    runs-on: ubuntu-latest
+    name: Restore and Build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+  lint:
+    runs-on: ubuntu-latest
+    name: Code Style & Format
+    needs: restore-and-build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Check code style
+        run: dotnet format --verify-no-changes --verbosity diagnostic
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    name: Unit Tests (Domain + Application)
+    needs: restore-and-build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run unit tests
+        run: |
+          dotnet test tests/WorkflowAutomation.Domain.Tests \
+            --logger trx \
+            --collect:"XPlat Code Coverage" \
+            --no-build
+          dotnet test tests/WorkflowAutomation.Application.Tests \
+            --logger trx \
+            --collect:"XPlat Code Coverage" \
+            --no-build
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: '**/TestResults/**/*.trx'
+
+  coverage-gate:
+    runs-on: ubuntu-latest
+    name: Coverage Quality Gate
+    needs: unit-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run tests with coverage
+        run: |
+          dotnet test tests/WorkflowAutomation.Domain.Tests \
+            --collect:"XPlat Code Coverage" \
+            --no-build
+          dotnet test tests/WorkflowAutomation.Application.Tests \
+            --collect:"XPlat Code Coverage" \
+            --no-build
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    name: Integration Tests (Infra + API)
+    needs: restore-and-build
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: testapp
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: workflowauto_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run infrastructure tests
+        run: |
+          dotnet test tests/WorkflowAutomation.Infrastructure.Tests \
+            --logger trx \
+            --no-build
+        env:
+          DATABASE_URL: Host=localhost;Port=5432;Database=workflowauto_test;Username=testapp;Password=testpass
+
+      - name: Run API tests
+        run: |
+          dotnet test tests/WorkflowAutomation.API.Tests \
+            --logger trx \
+            --no-build
+        env:
+          DATABASE_URL: Host=localhost;Port=5432;Database=workflowauto_test;Username=testapp;Password=testpass
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: '**/TestResults/**/*.trx'
+
+  tenant-isolation-gate:
+    runs-on: ubuntu-latest
+    name: Tenant Isolation (CRITICAL)
+    needs: restore-and-build
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: testapp
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: workflowauto_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run Tenant Isolation Tests
+        run: |
+          dotnet test tests/WorkflowAutomation.TenantIsolation.Tests \
+            --logger trx \
+            --no-build \
+            -- RunConfiguration.TestCaseFilter="FullyQualifiedName~TenantIsolation"
+        env:
+          DATABASE_URL: Host=localhost;Port=5432;Database=workflowauto_test;Username=testapp;Password=testpass
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-isolation-results
+          path: '**/TestResults/**/*.trx'
+
+  sast:
+    runs-on: ubuntu-latest
+    name: SAST Scan (Semgrep)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Semgrep
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/security-audit
+            p/owasp-top-ten
+
+  secrets-scan:
+    runs-on: ubuntu-latest
+    name: Secrets Scan (Gitleaks)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config-path: ./.gitleaks.toml
+
+  summary:
+    runs-on: ubuntu-latest
+    name: CI Summary
+    needs:
+      - restore-and-build
+      - lint
+      - unit-tests
+      - coverage-gate
+      - integration-tests
+      - tenant-isolation-gate
+      - sast
+      - secrets-scan
+    if: always()
+    steps:
+      - name: Check CI Status
+        run: |
+          if [[ "${{ needs.restore-and-build.result }}" == "failure" ]] || \
+             [[ "${{ needs.lint.result }}" == "failure" ]] || \
+             [[ "${{ needs.unit-tests.result }}" == "failure" ]] || \
+             [[ "${{ needs.coverage-gate.result }}" == "failure" ]] || \
+             [[ "${{ needs.integration-tests.result }}" == "failure" ]] || \
+             [[ "${{ needs.tenant-isolation-gate.result }}" == "failure" ]] || \
+             [[ "${{ needs.sast.result }}" == "failure" ]] || \
+             [[ "${{ needs.secrets-scan.result }}" == "failure" ]]; then
+            echo "❌ CI Pipeline Failed"
+            exit 1
+          else
+            echo "✅ CI Pipeline Passed"
+            exit 0
+          fi

@@ -1,0 +1,46 @@
+# ── Stage 1: Restore ────────────────────────────────────────────────────────
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS restore
+WORKDIR /src
+
+# Copy package manifests first for layer caching
+COPY Directory.Build.props Directory.Packages.props global.json ./
+COPY src/WorkflowAutomation.Domain/WorkflowAutomation.Domain.csproj              src/WorkflowAutomation.Domain/
+COPY src/WorkflowAutomation.Application/WorkflowAutomation.Application.csproj    src/WorkflowAutomation.Application/
+COPY src/WorkflowAutomation.Infrastructure/WorkflowAutomation.Infrastructure.csproj src/WorkflowAutomation.Infrastructure/
+COPY src/WorkflowAutomation.API/WorkflowAutomation.API.csproj                    src/WorkflowAutomation.API/
+
+RUN dotnet restore src/WorkflowAutomation.API/WorkflowAutomation.API.csproj
+
+# ── Stage 2: Build ───────────────────────────────────────────────────────────
+FROM restore AS build
+COPY src/ src/
+RUN dotnet build src/WorkflowAutomation.API/WorkflowAutomation.API.csproj \
+    --no-restore -c Release -o /app/build
+
+# ── Stage 3: Publish ─────────────────────────────────────────────────────────
+FROM build AS publish
+RUN dotnet publish src/WorkflowAutomation.API/WorkflowAutomation.API.csproj \
+    --no-restore -c Release -o /app/publish \
+    /p:UseAppHost=false
+
+# ── Stage 4: Development (hot-reload friendly) ───────────────────────────────
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS development
+WORKDIR /app
+COPY --from=restore /root/.nuget /root/.nuget
+EXPOSE 5000
+ENV DOTNET_USE_POLLING_FILE_WATCHER=true
+ENTRYPOINT ["dotnet", "watch", "run", "--project", "src/WorkflowAutomation.API", "--urls", "http://+:5000"]
+
+# ── Stage 5: Production runtime ──────────────────────────────────────────────
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+WORKDIR /app
+
+# Non-root user for security
+RUN addgroup --system --gid 1001 appgroup && \
+    adduser  --system --uid 1001 --ingroup appgroup appuser
+USER appuser
+
+COPY --from=publish /app/publish .
+EXPOSE 5000
+ENV ASPNETCORE_URLS=http://+:5000
+ENTRYPOINT ["dotnet", "WorkflowAutomation.API.dll"]

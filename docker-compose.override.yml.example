@@ -1,0 +1,32 @@
+# Docker Compose Override Configuration
+# Use for local development with custom settings
+# Copy to docker-compose.override.yml for local changes
+
+version: "3.8"
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: DevPassword123!
+
+  prometheus:
+    ports:
+      - "9090:9090"
+
+  grafana:
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+
+  jaeger:
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: https://+:8080

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <UserSecretsId>WorkflowAutomation.API-development</UserSecretsId>
+    <!-- Suppress code analysis warnings for logging, static members, and array allocations -->
+    <NoWarn>$(NoWarn);CA1848;CA1822;CA1825;CA1861;CA1305;CA1852;CA1862;CA1310;CA1847</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../WorkflowAutomation.Application/WorkflowAutomation.Application.csproj" />
+    <ProjectReference Include="../WorkflowAutomation.Infrastructure/WorkflowAutomation.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Exclude hardened configuration variant that would create duplicate top-level statements -->
+    <Compile Remove="Program-Hardened.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="AspNetCore.HealthChecks.NpgSql" />
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
+  </ItemGroup>
+
+</Project>

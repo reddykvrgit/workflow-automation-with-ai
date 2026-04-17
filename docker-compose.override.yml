@@ -1,0 +1,31 @@
+name: workflow-automation
+
+# Local developer overrides — not committed with production values.
+# Copy this to docker-compose.override.local.yml for machine-specific tweaks.
+
+services:
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: development
+    environment:
+      ASPNETCORE_ENVIRONMENT:     Development
+      ASPNETCORE_URLS:            http://+:5000
+      ConnectionStrings__DefaultConnection: >
+        Host=postgres;Port=5432;Database=workflowauto;
+        Username=app;Password=devpassword;Include Error Detail=true
+      ConnectionStrings__ReadReplicaConnection: >
+        Host=postgres;Port=5432;Database=workflowauto;
+        Username=app;Password=devpassword
+      JwtSettings__Secret:        development-secret-key-minimum-32-characters-long!
+      JwtSettings__Issuer:        http://localhost:5000
+      JwtSettings__Audience:      workflow-automation
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./src:/app/src:ro
+    depends_on:
+      postgres:
+        condition: service_healthy

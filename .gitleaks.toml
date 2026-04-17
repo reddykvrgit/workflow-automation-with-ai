@@ -1,0 +1,16 @@
+[allowlist]
+description = "Allow known-safe test values"
+regexes = [
+  # Development-only JWT secret in appsettings.Development.json
+  "development-secret-key-minimum-32-characters-long",
+  # Test database passwords
+  "devpassword",
+  "testpassword",
+  # Testcontainers generates dynamic passwords — suppress false positives
+  "Password=\\w+;.*Testcontainer",
+]
+paths = [
+  "appsettings.Development.json",
+  "docker-compose.yml",
+  "docker-compose.override.yml",
+]
